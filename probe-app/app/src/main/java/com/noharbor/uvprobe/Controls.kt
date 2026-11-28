@@ -33,6 +33,23 @@ object Controls {
         it[1] = ((it[1].toInt() and 0x7F) or (if (on) 0x80 else 0)).toByte()
     }
 
+    /** v0.2.3 PTT test: select VFO side [side] (1 = A, 2 = B) by changing only the double_channel bits (byte 1, mask 0x30). */
+    fun selectVfo(b: ByteArray, side: Int): ByteArray {
+        require(side == 1 || side == 2)
+        return b.copyOf().also { it[1] = ((it[1].toInt() and 0xCF) or (side shl 4)).toByte() }
+    }
+
+    /** null when [cur] equals [base] except for the double_channel bits; otherwise what else differs. */
+    fun onlyVfoDiffers(base: ByteArray, cur: ByteArray): String? {
+        if (base.size != cur.size) return "length ${base.size} vs ${cur.size}"
+        for (i in base.indices) {
+            val diff = (base[i].toInt() xor cur[i].toInt()) and 0xFF
+            val allowed = if (i == 1) 0x30 else 0
+            if (diff and allowed.inv() != 0) return "byte $i bits 0x%02X differ from the armed baseline".format(diff and allowed.inv())
+        }
+        return null
+    }
+
     /** null = OK; otherwise the reason the write is refused. */
     fun checkAllowedDiff(old: ByteArray, new: ByteArray): String? {
         if (old.size != new.size) return "length changed ${old.size} -> ${new.size}"

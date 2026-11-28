@@ -10,7 +10,7 @@ class ProbeTest {
         try { Proto.gaia(Proto.build(op, payload, controls = controls), controls); true } catch (_: Proto.BlockedCommand) { false }
 
     @Test fun setsNeverOverlapBlocklist() {
-        val ok = Proto.ALLOWED + Proto.WATCH + Proto.CONTROL + Proto.BSS_OFF
+        val ok = Proto.ALLOWED + Proto.WATCH + Proto.CONTROL + Proto.BSS_OFF + Proto.CHANNEL_WRITE
         assertTrue((ok intersect Proto.BLOCKED).isEmpty())
         assertTrue((Proto.ALLOWED intersect Proto.CONTROL).isEmpty())
         assertTrue((Proto.BSS_OFF intersect Proto.CONTROL).isEmpty())
@@ -35,7 +35,7 @@ class ProbeTest {
 
     @Test fun dangerousOpcodesAlwaysRefused() {
         // WRITE_RF_CH (channel memory), HT_SEND_DATA (TX), SET_VOLUME, FREQ_MODE_SET_PAR, PLAY_TONE, DO_PROG_FUNC (PTT), BSS write, unlock-ish
-        for (op in listOf(14, 31, 35, 23, 58, 59, 65, 66, 2, 16, 17)) {
+        for (op in listOf(31, 35, 23, 58, 59, 65, 66, 2, 16, 17)) {
             assertTrue("$op", op in Proto.BLOCKED)
             for (c in listOf(false, true)) assertFalse("$op", passes(op, ByteArray(26), c))
         }

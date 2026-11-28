@@ -45,12 +45,18 @@ class Prober(private val write: (ByteArray) -> Boolean, private val onLine: (Str
     fun resetConnection() {
         sent = 0; replied = 0; timeouts = 0; kissFrames = 0; controlFrames = 0; notifications = 0; unrecognized = 0
         retriesUsed = 0; noReplyTimeouts = 0; audioSeen = false; linkBad = null; firstBytesNote = null
+        // v0.2.4: event subscriptions belong to one connection. v0.2.3 kept watching=true across reconnects, so the PTT test
+        // never re-registered and the tester's 21:40 run saw no TX start/stop/VFO events at all.
+        watching = false; eventsRegistered = emptySet()
         splitter.drain(); devInfo = null; devInfoHex = null; lastDoneOp = -1; lastTimedOutOp = -1
         replies.clear(); synchronized(unmatched) { unmatched.clear() }
         log("INFO", "new connection: counters reset")
         onCounts?.invoke()
     }
 
+    /** v0.2.3 hooks: every KISS frame (nanoTime) and every HT-status event notification (nanoTime, raw cmd). */
+    @Volatile var onKissFrame: ((Long) -> Unit)? = null
+    @Volatile var onStatusEvent: ((Long, ByteArray) -> Unit)? = null
     @Volatile var showKissHex = false
     @Volatile var showExactGps = false
 
@@ -109,6 +115,7 @@ class Prober(private val write: (ByteArray) -> Boolean, private val onLine: (Str
             is RxItem.Gaia -> onGaia(item)
             is RxItem.Kiss -> {
                 kissFrames++
+                onKissFrame?.invoke(System.nanoTime())
                 noteUnmatched("KISS ${item.raw.size} B")
                 log("RX-KISS", "${item.raw.size} B ${Kiss.describe(item.raw)}" + if (showKissHex) ": ${item.raw.hex()}" else "")
                 onCounts?.invoke()
@@ -134,7 +141,7 @@ class Prober(private val write: (ByteArray) -> Boolean, private val onLine: (Str
                     val t = if (c.size > 4) c.u8(4) else -1
                     noteUnmatched("event type $t ${Proto.NOTIFICATION_NAMES[t] ?: "?"}")
                     decodeInto(Decode.eventNotification(c))
-                    if (t == 1 && c.size >= 7) decodeInto(Decode.htStatus(c))
+                    if (t == 1 && c.size >= 7) { onStatusEvent?.invoke(System.nanoTime(), c); decodeInto(Decode.htStatus(c)) }
                     if (t == 6 && c.size >= 9) decodeInto(Decode.settings(c))
                 }
                 Proto.RX_DATA -> { noteUnmatched("RX_DATA"); log("NOTE", "RX_DATA (TNC fragment over control link), ${c.size - 4} B") }
@@ -264,6 +271,7 @@ class Prober(private val write: (ByteArray) -> Boolean, private val onLine: (Str
             Proto.GET_HT_STATUS -> { lastStatusFrame = r; decodeInto(Decode.htStatus(r)) }
             Proto.READ_SETTINGS -> { lastSettingsBody = r.copyOfRange(5, r.size); settingsHex = lastSettingsBody!!.hex(); decodeInto(Decode.settings(r)) }
             Proto.WRITE_SETTINGS -> log("  =", "write acknowledged (status 0)")
+            Proto.WRITE_RF_CH -> decodeInto(Decode.writeChannelReply(r))
             Proto.REGISTER_NOTIFICATION, Proto.CANCEL_NOTIFICATION, Proto.SET_REGION -> log("  =", "ok")
             Proto.READ_STATUS -> decodeInto(Decode.battery(r))
             Proto.READ_RF_CH -> { val (ch, dec) = Decode.channel(r); if (ch != null) channels[ch.id] = ch; decodeInto(dec) }
@@ -315,15 +323,28 @@ class Prober(private val write: (ByteArray) -> Boolean, private val onLine: (Str
     }
 
     // ---------- live watch (listen only, never transmits) ----------
+    /** Event types registered on THIS connection (cleared by [resetConnection]). */
+    @Volatile var eventsRegistered: Set<Int> = emptySet(); private set
+
+    /** Subscribe to [types] (allowed event types only) once per connection, with a short wait because the radio often does not reply. */
+    fun registerEvents(types: List<Int>) {
+        for (t in types) {
+            if (t in eventsRegistered) continue
+            request(Proto.REGISTER_NOTIFICATION, byteArrayOf(t.toByte()), "REGISTER_NOTIFICATION [$t]", 500, expectReply = false, retries = 0)
+            eventsRegistered = eventsRegistered + t
+        }
+    }
+
     fun watch(on: Boolean) {
         val types = byteArrayOf(1, 5, 6, 14) // htStatus, htCh, htSettings, freqModeStatus
         if (on) {
             watching = true
             log("WATCH", "live watch ON: subscribing to events ${types.toList()} and logging every KISS + control frame")
             for (t in types) request(Proto.REGISTER_NOTIFICATION, byteArrayOf(t), "REGISTER_NOTIFICATION [$t]", 1200, expectReply = false, retries = 0)
+            eventsRegistered = eventsRegistered + types.map { it.toInt() }
         } else {
             for (t in types) request(Proto.CANCEL_NOTIFICATION, byteArrayOf(t), "CANCEL_NOTIFICATION [$t]", 1200, expectReply = false)
-            watching = false
+            watching = false; eventsRegistered = emptySet()
             log("WATCH", "live watch OFF (KISS $kissFrames, control $controlFrames, notifications $notifications)")
         }
     }
@@ -592,4 +613,107 @@ class Prober(private val write: (ByteArray) -> Boolean, private val onLine: (Str
                 "FAIL $label: Digital Mode still ON after write (${Controls.diffText(new, back)}; ${diff.joinToString { it.toString() }})"
         }
     }
+
+    // ---------- v0.2.3: PTT test helpers (side B) ----------
+    /**
+     * Select VFO side [side] (1 = A, 2 = B): one fresh settings read, refuse if anything but the double_channel bits differs
+     * from [baseline] (the armed state), write the block with only those bits changed. No backup, no guard (speed; the
+     * armed baseline is the guard). Returns the reply status (0 = ok), or a negative number: -1 no fresh read, -2 baseline
+     * mismatch, -3 no reply frame. [t] receives nanoTime at send and at reply.
+     */
+    fun selectVfo(side: Int, baseline: ByteArray, label: String, t: LongArray? = null): Int {
+        val cur = freshSettings() ?: run { log("PTT", "$label: could not read settings (nothing written)"); return -1 }
+        Controls.onlyVfoDiffers(baseline, cur)?.let { log("WARNING", "$label: REFUSED, $it (nothing written)"); return -2 }
+        val new = Controls.selectVfo(cur, side)
+        Controls.checkAllowedDiff(cur, new)?.let { log("WARNING", "$label: REFUSED, $it"); return -2 }
+        if (cur.contentEquals(new)) { log("PTT", "$label: already on side ${if (side == 1) "A" else "B"}"); return 0 }
+        t?.set(0, System.nanoTime())
+        val r = request(Proto.WRITE_SETTINGS, new, "WRITE_SETTINGS ($label)", 1500, controls = true, expectReply = false, retries = 0)
+        t?.set(1, System.nanoTime())
+        if (r == null) { log("PTT", "$label: no reply frame within 1.5 s"); return -3 }
+        return if (r.size > 4) r.u8(4) else -3
+    }
+
+    // ---------- v0.2.3: gated channel-memory write test ----------
+    private fun chBody(id: Int): ByteArray? {
+        val r = channel(id, retries = 2) ?: return null
+        if (r.size < 5 || r.u8(4) != 0) return null
+        return r.copyOfRange(5, r.size)
+    }
+
+    /**
+     * Writes ONE test preset into a spare, empty slot, reads it back, then puts the slot back exactly as it was.
+     * Never touches A/B or any non-empty channel; the test record copies a programmed channel (frequency already on the
+     * radio) with the name PROBETEST and TX DISABLED. [backup] must save a full backup first. Returns PASS/FAIL text.
+     */
+    fun channelWriteTest(backup: (ByteArray) -> Boolean): String {
+        val n = devInfo?.channelCount?.takeIf { it in 1..250 } ?: return "FAIL channel write test: read Device info first"
+        val cur = stableSettings() ?: return "FAIL channel write test: could not get a stable settings read (nothing written)"
+        val inUse = setOf(Controls.channelA(cur), Controls.channelB(cur))
+        if (channels.size < n) { log("INFO", "channel write test: reading all $n channels first"); allChannels { false } }
+        // pick the spare slot: highest empty, not in use. Re-read it fresh before trusting it.
+        val candidates = channels.values.filter { it.id in 0 until n && !it.configured && it.name.isBlank() && it.id !in inUse }.map { it.id }.sortedDescending()
+        if (candidates.isEmpty()) return "FAIL channel write test: no spare empty channel slot found (nothing written). Clear one channel in the radio's menu, or run Read all channels first."
+        var slot = -1; var orig: ByteArray? = null
+        for (c in candidates.take(3)) {
+            val b = chBody(c) ?: continue
+            val (ch, _) = Decode.channel(ByteArray(5) + b)
+            if (ch != null && !ch.configured && ch.name.isBlank()) { slot = c; orig = b; break }
+        }
+        val original = orig ?: return "FAIL channel write test: could not confirm an empty slot by a fresh read (nothing written)"
+        if (original.size != Proto.CHANNEL_BODY_LEN) {
+            log("WARNING", "channel write test: this radio's channel record is ${original.size} B, the documented write format is ${Proto.CHANNEL_BODY_LEN} B: ${original.hex()}")
+            return "FAIL channel write test: record is ${original.size} B, not ${Proto.CHANNEL_BODY_LEN} B; refusing to write (nothing written). Send this log to the developer."
+        }
+        val src = channels.values.filter { it.configured && it.id != slot && it.id in inUse }.minByOrNull { it.id }
+            ?: channels.values.firstOrNull { it.configured && it.id != slot }
+            ?: return "FAIL channel write test: no programmed channel to copy a test preset from (nothing written)"
+        val srcBody = chBody(src.id) ?: return "FAIL channel write test: could not read the source channel ${src.id}"
+        if (srcBody.size != Proto.CHANNEL_BODY_LEN) return "FAIL channel write test: source record is ${srcBody.size} B (nothing written)"
+        val test = srcBody.copyOf().also {
+            it[0] = slot.toByte()
+            for (i in 0 until 10) it[Proto.CHANNEL_NAME_AT + i] = if (i < 9) "PROBETEST"[i].code.toByte() else 0
+            it[Proto.CHANNEL_FLAGS_AT] = (it[Proto.CHANNEL_FLAGS_AT].toInt() or Proto.CHANNEL_TX_DISABLE).toByte()
+        }
+        val region = currentRegion(refresh = true)
+        if (!backup(cur)) return "FAIL channel write test: backup failed, nothing written"
+        log("CHWRITE", "slot $slot (empty, 0-based; shown as ${slot + 1} on the radio), group ${region ?: "?"}, original record ${original.hex()}")
+        log("CHWRITE", "test preset = copy of channel ${src.id} '${src.name}' RX ${src.rxHz} TX ${src.txHz}, name PROBETEST, TX DISABLED: ${test.hex()}")
+        val neighbours = listOf(slot - 1, slot + 1).filter { it in 0 until n }.mapNotNull { id -> chBody(id)?.let { id to it.hex() } }.toMap()
+        fun write(what: String, rec: ByteArray): String? {
+            val sent = try { Proto.prepareChannelWrite(slot, rec, setOf(slot), n, inUse) } catch (e: Proto.BlockedCommand) { Proto.clearAllowedChannelWrite(); return "refused (${e.message})" }
+            val t0 = System.currentTimeMillis()
+            val r = try { request(Proto.WRITE_RF_CH, sent, "WRITE_RF_CH slot $slot ($what)", 2000, controls = true, expectReply = false, retries = 0) } finally { Proto.clearAllowedChannelWrite() }
+            val st = r?.let { if (it.size > 4) it.u8(4) else -1 }
+            log("CHWRITE", "$what: ${sent.size} B sent; ${if (r == null) "no reply frame in 2 s (judged by read-back)" else "reply ${r.hex()} status $st ${Proto.statusName(st!!)}"}; ${System.currentTimeMillis() - t0} ms")
+            if (st != null && st != 0) return "radio refused ($st ${Proto.statusName(st)})"
+            return null
+        }
+        write("test preset", test)?.let { return "FAIL channel write test: $it; slot $slot not changed as far as known" }
+        Thread.sleep((500 * timeoutScale).toLong().coerceAtLeast(1))
+        val back = chBody(slot)
+        val wrote = back != null && back.contentEquals(test)
+        log("CHWRITE", "read-back ${back?.hex() ?: "FAILED"}; ${if (wrote) "identical to what was sent" else "DIFFERS from what was sent: ${back?.let { diffBytes(test, it) } ?: "no read"}"}")
+        // restore in all cases
+        var restored = false; var restoreNote = ""
+        for (attempt in 1..2) {
+            val e = write("restore original (attempt $attempt)", original)
+            if (e != null) { restoreNote = e; continue }
+            Thread.sleep((500 * timeoutScale).toLong().coerceAtLeast(1))
+            val rb = chBody(slot)
+            restored = rb != null && rb.contentEquals(original)
+            log("CHWRITE", "restore read-back ${rb?.hex() ?: "FAILED"}; ${if (restored) "identical to the original empty record" else "DIFFERS from the original: ${rb?.let { diffBytes(original, it) } ?: "no read"}"}")
+            if (restored) break
+        }
+        val after = freshSettings()
+        val settingsSame = after != null && after.contentEquals(cur)
+        val nbSame = neighbours.all { (id, hex) -> chBody(id)?.hex() == hex }
+        log("CHWRITE", "after: settings ${if (settingsSame) "unchanged" else "CHANGED ${after?.let { Controls.diffText(cur, it) }}"}, neighbour slots ${neighbours.keys} ${if (nbSame) "unchanged" else "CHANGED"}")
+        if (!restored) log("WARNING", "CHANNEL WRITE TEST: slot $slot (radio shows ${slot + 1}) may still hold PROBETEST. Delete it in the radio menu, or restore from the backup (Restore). $restoreNote")
+        val verdict = if (wrote && restored && settingsSame && nbSame) "PASS" else "FAIL"
+        return "$verdict channel write test: slot $slot write read-back ${if (wrote) "matches" else "DIFFERS"}, restore ${if (restored) "verified" else "NOT verified"}, settings ${if (settingsSame) "unchanged" else "changed"}, neighbours ${if (nbSame) "unchanged" else "changed"}"
+    }
+
+    private fun diffBytes(a: ByteArray, b: ByteArray): String =
+        if (a.size != b.size) "length ${a.size} vs ${b.size}" else a.indices.filter { a[it] != b[it] }.joinToString { "byte %d: %02X→%02X".format(it, a[it].toInt() and 0xFF, b[it].toInt() and 0xFF) }.ifEmpty { "identical" }
 }

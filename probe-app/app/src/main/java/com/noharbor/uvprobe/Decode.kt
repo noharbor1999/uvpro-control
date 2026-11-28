@@ -64,7 +64,7 @@ object Decode {
 
     /**
      * Decode an EVENT_NOTIFICATION. Type 15 is not named in benlink (EventType ends at 13) or HTCommander
-     * (RadioNotification ends at 14 = freqModeStatusChanged). On firmware 0.9.6 a type 15 event arrived with a
+     * (RadioNotification ends at 14 = freqModeStatusChanged). On fw 0.9.6 the tester's radio sent type 15 with a
      * 1-byte payload 00; meaning unknown. Always dump payload bytes with offsets.
      */
     fun eventNotification(c: ByteArray): Decoded {
@@ -171,6 +171,13 @@ object Decode {
             "   tone TX ${subAudio(ch.txSub)} / RX ${subAudio(ch.rxSub)}; scan=${ch.scan} talkAround=${ch.talkAround} txDisable=${ch.txDisable} mute=${ch.mute}",
         )
         return ch to Decoded(lines + extra(c, 32), sizeFlag("Channel", c.size, listOf(30, 32)))
+    }
+
+    /** WRITE_RF_CH reply (the tester's 21:37 v0.2.3 run): 00 02 80 0E <status> <slot>. */
+    fun writeChannelReply(c: ByteArray): Decoded {
+        if (c.size < 6) return Decoded(listOf("channel write acknowledged (status ${if (c.size > 4) c.u8(4) else -1}, no slot id in the reply)"))
+        val flags = if (c.size > 6) listOf("WRITE_RF_CH reply longer than expected: ${c.size} B") else emptyList()
+        return Decoded(listOf("channel write acknowledged for slot ${c.u8(5)} (0-based; ${c.u8(5) + 1} on the radio), status ${c.u8(4)} ${Proto.statusName(c.u8(4))}"), flags)
     }
 
     fun regionName(c: ByteArray): Pair<Pair<Int, String>?, Decoded> {

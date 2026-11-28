@@ -7,8 +7,8 @@ android {
         applicationId = "com.noharbor.uvprobe"
         minSdk = 31
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.2.2"
+        versionCode = 7
+        versionName = "0.2.4"
     }
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

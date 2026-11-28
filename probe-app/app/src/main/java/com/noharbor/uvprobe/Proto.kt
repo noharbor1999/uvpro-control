@@ -59,7 +59,7 @@ object Proto {
     val BLOCKED: Set<Int> = setOf(
         2,  // SET_REG_TIMES
         12, // STORE_SETTINGS
-        14, // WRITE_RF_CH
+        // 14 WRITE_RF_CH: allowed only via prepareChannelWrite (v0.2.3 gated test, one spare slot, exact payload)
         16, // SET_IN_SCAN
         17, // SET_REMOTE_DEVICE_ADDR
         19, // DEL_TRUSTED_DEVICE
@@ -92,6 +92,7 @@ object Proto {
         77, // SET_SATELLITE_INFO
     )
 
+    const val WRITE_RF_CH = 14
     const val REGISTER_NOTIFICATION = 6
     const val CANCEL_NOTIFICATION = 7
     const val WRITE_SETTINGS = 11
@@ -106,13 +107,20 @@ object Proto {
     val CONTROL: Set<Int> = setOf(WRITE_SETTINGS, SET_REGION)
     /**
      * The only BSS write this app may ever send: clear Digital Mode (BSS body byte 1 bit 0x10,
-     * benlink should_share_location). Proven by a v0.2.1 finder capture on firmware 0.9.6 (OFF vs ON, that single bit).
+     * benlink should_share_location). Proven by the tester's 20:15 v0.2.1 finder (OFF vs ON, that single bit).
      * Every other BSS field stays blocked. Payload must be pre-registered with [prepareBssDigitalOff].
      */
     val BSS_OFF: Set<Int> = setOf(WRITE_BSS_SETTINGS)
+    /** v0.2.3: the single gated channel-memory write (see [prepareChannelWrite]). */
+    val CHANNEL_WRITE: Set<Int> = setOf(WRITE_RF_CH)
+    /** HTCommander RadioChannelInfo.toByteArray(): 25 bytes, id at 0, name at 15..24. */
+    const val CHANNEL_BODY_LEN = 25
+    const val CHANNEL_NAME_AT = 15
+    const val CHANNEL_FLAGS_AT = 13   // reply byte 18: bit 0x01 = txDisable
+    const val CHANNEL_TX_DISABLE = 0x01
     /** Settings body lengths seen so far (benlink 22 B; fw 0.9.6 26 B). A write needs one of these. */
     val SETTINGS_BODY_LENGTHS = setOf(22, 26)
-    /** BSS body lengths: benlink 46 / 50 / 52. A 0.9.6 radio sent 50 B. */
+    /** BSS body lengths: benlink 46 / 50 / 52. the tester's 0.9.6 radio sent 50 B. */
     val BSS_BODY_LENGTHS = setOf(46, 50, 52)
     /** Digital Mode / should_share_location: BSS body byte 1, mask 0x10. ON when set. */
     const val DIGITAL_MODE_BYTE = 1
@@ -143,6 +151,30 @@ object Proto {
 
     fun clearAllowedBssWrite() { allowedBssDigitalOff = null }
 
+    @Volatile private var allowedChannelWrite: ByteArray? = null
+
+    /**
+     * v0.2.3 gated channel-memory write test. Registers the ONE payload [checkOp] will accept for WRITE_RF_CH.
+     * Refuses unless: 25-byte record, id byte == [slot], [slot] is below [channelCount], not a VFO/NOAA slot (>= 250),
+     * not one of [inUseSlots] (channel A/B now), and slot is in [spareSlots] (read empty just before).
+     * A record that has a frequency must have txDisable set, so the test channel can never transmit; an all-empty record
+     * (used to put the original empty slot back) has rx and tx frequency 0.
+     */
+    fun prepareChannelWrite(slot: Int, payload: ByteArray, spareSlots: Set<Int>, channelCount: Int, inUseSlots: Set<Int>): ByteArray {
+        if (payload.size != CHANNEL_BODY_LEN) throw BlockedCommand("channel record is ${payload.size} B, only $CHANNEL_BODY_LEN B is written")
+        if (payload.u8(0) != slot) throw BlockedCommand("record id ${payload.u8(0)} != slot $slot")
+        if (slot !in 0 until channelCount || slot >= 250) throw BlockedCommand("slot $slot is outside 0..${minOf(channelCount, 250) - 1}")
+        if (slot in inUseSlots) throw BlockedCommand("slot $slot is channel A or B right now")
+        if (slot !in spareSlots) throw BlockedCommand("slot $slot was not confirmed empty")
+        val tx = payload.u32(1) and 0x3FFFFFFF; val rx = payload.u32(5) and 0x3FFFFFFF
+        if ((tx != 0L || rx != 0L) && (payload.u8(CHANNEL_FLAGS_AT) and CHANNEL_TX_DISABLE) == 0)
+            throw BlockedCommand("a test channel with a frequency must have TX disabled")
+        allowedChannelWrite = payload.copyOf()
+        return payload.copyOf()
+    }
+
+    fun clearAllowedChannelWrite() { allowedChannelWrite = null }
+
     class BlockedCommand(msg: String) : SecurityException(msg)
 
     private fun checkOp(group: Int, op: Int, payload: ByteArray, controls: Boolean) {
@@ -157,6 +189,12 @@ object Proto {
                 if (!controls) throw BlockedCommand("${name(op)} needs 'Enable controls' ON")
                 if (op == SET_REGION && payload.size != 1) throw BlockedCommand("SET_REGION payload must be 1 byte")
                 if (op == WRITE_SETTINGS && payload.size !in SETTINGS_BODY_LENGTHS) throw BlockedCommand("WRITE_SETTINGS length ${payload.size} not in $SETTINGS_BODY_LENGTHS")
+            }
+            in CHANNEL_WRITE -> {
+                if (!controls) throw BlockedCommand("WRITE_RF_CH needs the channel-write test path (controls flag)")
+                val allowed = allowedChannelWrite
+                if (allowed == null || !payload.contentEquals(allowed))
+                    throw BlockedCommand("WRITE_RF_CH is only allowed for the one prepared spare-slot test record; this payload was refused")
             }
             in BSS_OFF -> {
                 // Allowed with controls=true even when the UI switch is off (auto-off on connect / the Digital mode off button).
@@ -279,7 +317,7 @@ class StreamSplitter {
 /**
  * The UV-PRO exposes two RFCOMM services: the control/SPP link (GAIA frames FF 01 ..) and the vendor "BS AOC"
  * audio link (HTCommander: UUID 39144315-32FA-40DB-85ED-FBFEBA2D86E6) that streams 32 kHz mono SBC audio framed
- * with 0x7E ('7E 00 9C 71 12 ...': 9C = SBC syncword, 71 = 32 kHz/16 blocks/mono). An early v0.2.0 run
+ * with 0x7E ('7E 00 9C 71 12 ...': 9C = SBC syncword, 71 = 32 kHz/16 blocks/mono). the tester's v0.2.0 run (19:17 EST)
  * landed on the audio link through a fixed-channel fallback (channel 2) and every command timed out.
  */
 object Sbc {

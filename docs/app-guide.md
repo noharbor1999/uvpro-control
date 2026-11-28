@@ -1,8 +1,8 @@
 # UV-PRO Probe: install, build, use
 
-UV-PRO Probe is a small Android app (package `com.noharbor.uvprobe`) that connects to a paired UV-PRO, verifies it found the control link, and lets you **read** everything and make a few **guarded** changes. It is a research tool, not a polished radio app. It **never transmits**.
+UV-PRO Probe is a small Android app (package `com.noharbor.uvprobe`) that connects to a paired UV-PRO, verifies it found the control link, and lets you **read** everything and make a few **guarded** changes. It is a research tool, not a polished radio app. It transmits **only** in the gated push-to-talk test (v0.2.3+, off by default; see below and [legal-safety.md](legal-safety.md)).
 
-Requirements: Android 12+ (API 31+), a UV-PRO on firmware 0.9.6 (other firmware: read-only features are likely fine, **writes are untested**), the radio **already paired** in Android's Bluetooth settings. Permission asked: *Nearby devices* (`BLUETOOTH_CONNECT`). No location, no internet.
+Requirements: Android 12+ (API 31+), a UV-PRO on firmware 0.9.6 (other firmware: read-only features are likely fine, **writes are untested**), the radio **already paired** in Android's Bluetooth settings. Permissions: *Nearby devices* (`BLUETOOTH_CONNECT`), and *Microphone* (`RECORD_AUDIO`) only when you arm the PTT test with the microphone. No location, no internet.
 
 ## Install
 
@@ -67,3 +67,15 @@ Files are written under the app's own folder (`Android/data/com.noharbor.uvprobe
 | 0.2.1 | Link verification (audio trap), connect order like HTCommander, per-connection reset, reply matching with retries, write guard, Digital Mode finder, restore picker (settings only, did not restore the group) |
 | 0.2.0 | Live watch, first controls. **Landed on the audio channel via fixed-channel fallback** (fixed in 0.2.1) |
 | 0.1.x | Read-only probe |
+
+## PTT test (side B) and channel write test (v0.2.3 / v0.2.4)
+
+| Control | What it does |
+|---|---|
+| **Data channel (A) / Voice channel (B)** | Slot numbers used by the test; A must differ from B, B must be programmed with TX allowed |
+| **Arm PTT test (TRANSMITS on side B)** | Asks for confirmation, then: stable settings read as the baseline, dual watch on with A selected, events registered, audio link opened last (insecure socket, retried; never the secure socket) |
+| **Hold to talk (side B)** | While held: select B, stream the microphone (or the 1 kHz tone) as SBC; on release: end-of-audio frame, wait for TX stop, select A, verify settings are byte-identical. 30 s cap |
+| **Send a 1 kHz tone instead of the microphone** | Test tone for checking the link without speaking |
+| **Test audio link (no PTT)** | Opens the audio link, watches 6 s, closes; nothing is transmitted |
+| **Channel write test** | Writes ONE preset (name `PROBETEST`, TX disabled) into a spare empty slot, reads it back, then restores the slot exactly |
+

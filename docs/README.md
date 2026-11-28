@@ -16,6 +16,7 @@ Evidence labels used everywhere:
 | [groups-and-backup.md](groups-and-backup.md) | Switching groups (`SET_REGION`) and its side effects, **backup/restore pitfalls** |
 | [troubleshooting.md](troubleshooting.md) | Symptom -> cause -> fix |
 | [app-guide.md](app-guide.md) | Install, build, and what every button does |
-| [legal-safety.md](legal-safety.md) | Part 97, licensing, what is deliberately not implemented |
+| [legal-safety.md](legal-safety.md) | Part 97, licensing, PTT test gating, what stays blocked |
+| [ptt-and-channel-writes.md](ptt-and-channel-writes.md) | **Push-to-talk over the audio service** and **channel-memory writes** (VERIFIED on hardware), flags-byte bit `0x04`, safety pattern |
 | [status.md](status.md) | What is verified, what is open, version history |
 | [sources-and-credits.md](sources-and-credits.md) | Upstream projects and licenses |

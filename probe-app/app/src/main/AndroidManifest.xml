@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Connect only. No scan, no location, no internet. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- v0.2.3 PTT test: phone microphone, only while you hold the button (or use the tone instead). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:label="UV-PRO Probe"
         android:icon="@android:drawable/ic_menu_search"

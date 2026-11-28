@@ -59,16 +59,32 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var link: Link
     private lateinit var prober: Prober
+    // v0.2.3 PTT test (side B)
+    private val audioLink by lazy { AudioLink { prober.log("AUDIO", it) } }
+    private lateinit var ptt: PttTest
+    private lateinit var pttArmSwitch: MaterialSwitch
+    private lateinit var pttToneSwitch: MaterialSwitch
+    private lateinit var pttButton: MaterialButton
+    private lateinit var pttStatus: TextView
+    private lateinit var dataEdit: TextInputEditText
+    private lateinit var voiceEdit: TextInputEditText
+    private lateinit var audioModeBtn: MaterialButton
+    private lateinit var audioDelayBtn: MaterialButton
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var pttHoldStart = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prober = Prober(write = { link.write(it) }, onLine = { l -> runOnUiThread { appendLog(l) } })
         link = Link(log = { prober.log("LINK", it) }, onBytes = { b, n -> prober.onBytes(b, n) },
-            onDrop = { runOnUiThread { setStatus() } })
+            onDrop = { ptt.disarm("link dropped"); runOnUiThread { setStatus() } })
+        ptt = PttTest(prober, audioLink, linkUp = { link.connected }, onState = { st -> runOnUiThread { pttState(st) } })
+        // v0.2.4: the radio closed an idle audio link while armed -> reopen it (3 tries) or disarm.
+        audioLink.onRemoteClose = { if (ptt.armed && !ptt.running) worker.execute { ptt.recoverAudio(3) { openAudioNow(device) } } }
         prober.learned = LearnedBit.decode(prefs.getString("digitalBit", null))
             ?: LearnedBit("BSS", 1, 0x10, true).also {
                 prefs.edit().putString("digitalBit", it.encode()).apply()
-                // Proven by a v0.2.1 finder capture on firmware 0.9.6: Digital Mode = BSS byte 1 mask 0x10 (should_share_location).
+                // Proven by the tester's 20:15 v0.2.1 finder: Digital Mode = BSS byte 1 mask 0x10 (should_share_location).
             }
         prober.onLinkBad = { msg -> runOnUiThread { linkBanner.text = "⚠ $msg"; linkBanner.visibility = View.VISIBLE } }
         prober.onGuard = { rep -> runOnUiThread { showGuard(rep) } }
@@ -77,10 +93,14 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 1)
         restoreDevice()
         setStatus()
-        prober.log("INFO", "UV-PRO Probe ${BuildConfig.VERSION_NAME}: reads + live watch; settings controls only when Enable controls is ON. The only BSS write allowed is Digital Mode off (byte 1 bit 0x10). Channel-memory/PTT/TX/firmware writes stay hard-blocked. Never transmits.")
+        prober.log("INFO", "UV-PRO Probe ${BuildConfig.VERSION_NAME}: reads + live watch; settings controls only when Enable controls is ON. The only BSS write allowed is Digital Mode off (byte 1 bit 0x10). Firmware writes, HT_SEND_DATA and DO_PROG_FUNC stay hard-blocked. v0.2.3: gated PTT test (side B) and gated spare-slot channel write test.")
     }
 
-    override fun onDestroy() { link.disconnect(); worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { ptt.disarm("app closed"); link.disconnect(); worker.shutdownNow(); super.onDestroy() }
+
+    /** v0.2.3: leaving the app releases PTT (end frame, back to A) and disarms the test. */
+    override fun onPause() { if (ptt.armed) { prober.log("PTT", "app in background: release and disarm"); ptt.requestRelease("app background"); ptt.disarm("app background") }; super.onPause() }
+    override fun onStop() { if (ptt.armed) ptt.disarm("app stopped"); super.onStop() }
 
     // ---------------- UI (v0.1.1: Material 3, edge-to-edge safe) ----------------
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -174,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         val (conn, ci) = card()
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        names.addView(title("UV-PRO Probe · never transmits", com.google.android.material.R.style.TextAppearance_Material3_LabelMedium))
+        names.addView(title("UV-PRO Probe · transmits only in the gated PTT test", com.google.android.material.R.style.TextAppearance_Material3_LabelMedium))
         radioName = title("No radio picked", com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
         names.addView(radioName)
         statusText = title("", com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
@@ -229,7 +249,7 @@ class MainActivity : AppCompatActivity() {
                 it.addView(autoOffSwitch, lp(dp(4)))
                 it.addView(guardBanner, lp())
                 it.addView(revertBtn, lp(dp(4)))
-                it.addView(title("Digital Mode lives at BSS byte 1 bit 0x10 (benlink should_share_location), proven on firmware 0.9.6. Digital mode off writes only that bit clear. Auto-off on connect does the same after a successful link (default ON). Restore from backup is under Controls.",
+                it.addView(title("Digital Mode lives at BSS byte 1 bit 0x10 (benlink should_share_location), proven on this radio in the 20:15 run. Digital mode off writes only that bit clear. Auto-off on connect does the same after a successful link (default ON). Restore from backup is under Controls.",
                     com.google.android.material.R.style.TextAppearance_Material3_BodySmall), lp(dp(6)))
             })
         section(sections, "Digital mode finder (read-only)", 3, listOf(
@@ -283,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                 MaterialAlertDialogBuilder(this@MainActivity).setTitle("Enable controls?")
                     .setMessage("Controls change the radio's channel A/B, group, dual watch and scan by rewriting its settings block.\n\n" +
                         "Before the first change, the app reads all channels and saves a full backup on the phone. Every change is read back and checked.\n\n" +
-                        "Channel memories, PTT/transmit, firmware and beacon settings stay blocked. Nothing is transmitted.")
+                        "Firmware and beacon settings stay blocked. Controls never transmit; the PTT test and the spare-slot channel write test have their own confirmations.")
                     .setPositiveButton("Enable") { _, _ -> setControlsEnabled(true) }
                     .setNegativeButton("Cancel") { _, _ -> setControlsEnabled(false, quiet = true) }
                     .setOnCancelListener { setControlsEnabled(false, quiet = true) }.show()
@@ -311,6 +331,67 @@ class MainActivity : AppCompatActivity() {
             button("Read settings") { runBg("Read settings") { prober.settings() } },
         ), extra = { it.addView(controlsSwitch, lp(dp(4))); it.addView(numField, lp()); it.addView(resultText, lp()) })
         setControlsEnabled(false, quiet = true)
+
+
+        // --- v0.2.3: PTT test (side B) + channel write test ---
+        pttStatus = title("Disarmed. 1) Connect and read Device info. 2) Set data A / voice B. 3) Arm. 4) Hold the button.", com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+        dataEdit = TextInputEditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getString("pttData", "0")) }
+        voiceEdit = TextInputEditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getString("pttVoice", "1")) }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedDenseStyle).apply { hint = "Data ch → A (0-based)"; addView(dataEdit) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(TextInputLayout(this, null, com.google.android.material.R.attr.textInputOutlinedDenseStyle).apply { hint = "Voice ch → B (0-based)"; addView(voiceEdit) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = gap })
+        pttToneSwitch = MaterialSwitch(this).apply { text = "Send a 1 kHz tone instead of the microphone"; isChecked = false }
+        pttArmSwitch = MaterialSwitch(this).apply {
+            val self = this
+            text = "Arm PTT test (TRANSMITS on side B)"; isChecked = false
+            setOnCheckedChangeListener { _, on ->
+                if (quietSwitch) return@setOnCheckedChangeListener
+                if (!on) { worker.execute { ptt.disarm("switched off") }; return@setOnCheckedChangeListener }
+                if (!link.connected) { toast("Connect first"); setQuietly(this, false); return@setOnCheckedChangeListener }
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle("Arm the PTT test?")
+                    .setMessage("While you HOLD the button this phone keys the radio's transmitter on side B (the voice channel) and sends your microphone (or a tone) over the radio's audio link. It stops when you let go, after 30 s, on disconnect, or when the app goes to the background.\n\n" +
+                        "You are the control operator and must be present: use a frequency you are licensed for, identify as required, keep power low, and do not key a frequency that is in use.\n\n" +
+                        "Side A (the data channel) is never keyed. Channel memories and firmware are not touched.")
+                    .setPositiveButton("Arm") { _, _ ->
+                        if (!pttToneSwitch.isChecked && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            // ask now, while disarmed (the permission dialog pauses the app, which would disarm)
+                            setQuietly(self, false); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2); toast("Allow the microphone, then switch Arm on again")
+                        } else armPtt()
+                    }
+                    .setNegativeButton("Cancel") { _, _ -> setQuietly(this, false) }
+                    .setOnCancelListener { setQuietly(this, false) }.show()
+            }
+        }
+        pttButton = button("Hold to talk (side B)", primary = true) {}.apply {
+            isEnabled = false
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { startPtt(); v.isPressed = true; true }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { ptt.requestRelease("button released"); v.isPressed = false; true }
+                    else -> false
+                }
+            }
+        }
+        audioModeBtn = button("") { chooseAudioMode() }.also { it.textSize = 11f }
+        audioDelayBtn = button("") { chooseAudioDelay() }.also { it.textSize = 11f }
+        refreshAudioButtons()
+        val audioRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        audioRow.addView(audioModeBtn, LinearLayout.LayoutParams(0, dp(52), 2f))
+        audioRow.addView(audioDelayBtn, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = gap })
+        val audioTestBtn = button("Test audio link (no PTT): open, watch 6 s, close") { testAudioLink() }
+        val setupBtn = ctlSetup()
+        val chWriteBtn = button("Write test channel…") {
+            confirmControl("Write ONE test preset (name PROBETEST, TX disabled, a copy of a programmed channel) into a spare EMPTY channel slot, read it back, then put the slot back exactly as it was. Channel memory write") {
+                prober.channelWriteTest(::preWriteBackup)
+            }
+        }.also { controlButtons += it }
+        setControlsEnabled(false, quiet = true)
+        section(sections, "PTT test (side B) · channel write test", 1, listOf(pttButton), extra = {
+            it.addView(pttStatus, lp(dp(4))); it.addView(row, lp()); it.addView(setupBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { topMargin = gap })
+            it.addView(audioRow, lp()); it.addView(audioTestBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { topMargin = gap })
+            it.addView(pttToneSwitch, lp()); it.addView(pttArmSwitch, lp(dp(4)))
+            it.addView(chWriteBtn, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { topMargin = gap })
+        })
 
         section(sections, "Report & backup", 3, listOf(
             button("Copy report") { copyReport() }, button("Share report") { shareReport() }, button("Save backup") { saveBackup() }),
@@ -341,6 +422,123 @@ class MainActivity : AppCompatActivity() {
             v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+    }
+
+
+    /** "Set data A / voice B + dual watch" (needs Enable controls). One settings write; B must be a programmed channel with TX allowed. */
+    private fun ctlSetup(): MaterialButton = button("Set data A / voice B + dual watch") {
+        val a = dataEdit.text.toString().toIntOrNull() ?: -1; val b = voiceEdit.text.toString().toIntOrNull() ?: -1
+        prefs.edit().putString("pttData", a.toString()).putString("pttVoice", b.toString()).apply()
+        val max = prober.devInfo?.channelCount ?: 0
+        when {
+            max == 0 -> toast("Read Device info first")
+            a !in 0 until max || b !in 0 until max -> toast("Channels must be 0..${max - 1}")
+            a == b -> toast("Data and voice channel must differ")
+            else -> confirmControl("Set channel A (data) to $a, channel B (voice) to $b, dual watch ON with A selected") {
+                val raw = prober.channel(b)
+                val ch = if (raw != null && raw.size > 5) Decode.channel(raw).first else null
+                when {
+                    ch == null -> "FAIL: could not read channel $b"
+                    !ch.configured -> "FAIL: channel $b is empty"
+                    ch.txDisable -> "FAIL: channel $b has TX disabled"
+                    else -> prober.editSettings("data A=$a voice B=$b dual", SettingsMap.INTENDED_CH_A + SettingsMap.INTENDED_CH_B + SettingsMap.INTENDED_DUAL, ::preWriteBackup) {
+                        Controls.selectVfo(Controls.setChannelB(Controls.setChannelA(it, a), b), 1)
+                    }
+                }
+            }
+        }
+    }.also { controlButtons += it }
+
+    private fun audioMode() = AudioOpenMode.of(prefs.getString("audioMode", null))
+    private fun audioDelayMs() = prefs.getInt("audioDelayMs", 0)
+    private fun refreshAudioButtons() { audioModeBtn.text = "Audio open: ${audioMode().label}"; audioDelayBtn.text = "Wait ${audioDelayMs() / 1000} s before audio" }
+
+    private fun chooseAudioMode() {
+        val modes = AudioOpenMode.entries
+        MaterialAlertDialogBuilder(this).setTitle("How to open the audio link")
+            .setItems(modes.map { it.label }.toTypedArray()) { _, i -> prefs.edit().putString("audioMode", modes[i].name).apply(); refreshAudioButtons(); prober.log("MODE", "audio open mode: ${modes[i].name}") }.show()
+    }
+
+    private fun chooseAudioDelay() {
+        val opts = listOf(0, 1000, 3000, 5000)
+        MaterialAlertDialogBuilder(this).setTitle("Wait before opening audio")
+            .setItems(opts.map { "${it / 1000} s" }.toTypedArray()) { _, i -> prefs.edit().putInt("audioDelayMs", opts[i]).apply(); refreshAudioButtons(); prober.log("MODE", "audio delay: ${opts[i]} ms") }.show()
+    }
+
+    /** Worker thread. Optional delay, open per the picked mode, then read the status once so aoc/hfp bits are logged. Null = open. */
+    private fun openAudioNow(dev: BluetoothDevice?): String? {
+        if (dev == null) return "no radio picked"
+        if (audioLink.isOpen) return null
+        val d = audioDelayMs()
+        if (d > 0) { prober.log("AUDIO", "waiting $d ms before opening the audio link (setting)"); Thread.sleep(d.toLong()) }
+        val ok = audioLink.open(dev, audioMode())
+        if (ok) { Thread.sleep(300); prober.status() }
+        return if (ok) null else "could not open the radio's audio link (see log; try another 'Audio open' mode)"
+    }
+
+    /** Opens the audio link without arming or keying, logs aoc/hfp, rx bytes and whether it stays up, then closes it. */
+    private fun testAudioLink() {
+        if (!link.connected) { toast("Connect first"); return }
+        if (ptt.armed) { toast("Disarm the PTT test first"); return }
+        val dev = device
+        worker.execute {
+            prober.log("AUDIO", "audio link test: mode ${audioMode().name}, delay ${audioDelayMs()} ms")
+            val err = openAudioNow(dev)
+            if (err != null) { prober.log("AUDIO", "test FAILED: $err"); return@execute }
+            for (i in 1..6) {
+                Thread.sleep(1000)
+                if (!audioLink.isOpen) { prober.log("AUDIO", "test: link closed after about $i s (see the CLOSED BY THE RADIO line)"); break }
+                if (i == 2 || i == 5) prober.status()
+            }
+            prober.log("AUDIO", "test result: ${audioLink.describe()}")
+            audioLink.close()
+            prober.status()   // logs aoc=false after our close
+        }
+    }
+
+    private fun armPtt() {
+        pttStatus.text = "Arming…"
+        val dev = device
+        worker.execute {
+            val err = if (dev == null) "no radio picked" else ptt.arm { openAudioNow(dev) }
+            if (err != null) {
+                prober.log("PTT", "NOT ARMED: $err"); audioLink.close()
+                runOnUiThread { setQuietly(pttArmSwitch, false); pttStatus.text = "Not armed: $err"; pttButton.isEnabled = false }
+            }
+        }
+    }
+
+    private fun startPtt() {
+        if (!ptt.armed) { toast("Arm first"); return }
+        if (ptt.running) return
+        val tone = pttToneSwitch.isChecked
+        if (!tone && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2); toast("Allow the microphone, then hold again"); return
+        }
+        pttHoldStart = System.currentTimeMillis()
+        ui.post(object : Runnable { override fun run() {
+            if (ptt.running || System.currentTimeMillis() - pttHoldStart < 1500) {
+                val s = (System.currentTimeMillis() - pttHoldStart) / 1000.0
+                if (pttButton.isPressed) pttButton.text = "ON AIR %.1f s / %d s".format(s, PttTest.MAX_MS / 1000)
+                ui.postDelayed(this, 200)
+            } else pttButton.text = "Hold to talk (side B)"
+        } })
+        worker.execute { ptt.run(if (tone) ToneSource() else MicSource()) }
+    }
+
+    private fun pttState(st: String) {
+        pttStatus.text = when {
+            st == "armed" -> "ARMED: data A, voice B. Hold the button to transmit on B."
+            st == "keying" -> "Keying side B…"
+            st == "on air" -> "ON AIR (side B)"
+            st == "returning" -> "Releasing, returning to A…"
+            st == "disarmed" -> "Disarmed."
+            else -> st
+        }
+        pttButton.isEnabled = ptt.armed
+        if (st == "disarmed") { audioLink.close(); setQuietly(pttArmSwitch, false); pttButton.text = "Hold to talk (side B)" }
+        if (st == "armed" && !pttArmSwitch.isChecked) setQuietly(pttArmSwitch, true)
+        if (st.startsWith("ERROR")) pttStatus.setTextColor(0xFFE53935.toInt()) else pttStatus.setTextColor(attrColor(com.google.android.material.R.attr.colorOnSurface))
     }
 
     private fun appendLog(l: String) {
@@ -610,7 +808,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun disconnect() { stopRequested = true; link.disconnect(); connectedAtLocal = null; setQuietly(watchSwitch, false); setControlsEnabled(false, quiet = true); prober.log("LINK", "disconnected by user (controls switched off)"); setStatus() }
+    private fun disconnect() { ptt.disarm("disconnect"); stopRequested = true; link.disconnect(); connectedAtLocal = null; setQuietly(watchSwitch, false); setControlsEnabled(false, quiet = true); prober.log("LINK", "disconnected by user (controls switched off)"); setStatus() }
 
     // ---------------- Report / backup ----------------
     private fun now() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss zzz", Locale.US).format(Date())

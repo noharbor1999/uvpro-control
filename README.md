@@ -5,7 +5,7 @@ Everything we learned about talking to a **BTECH UV-PRO** handheld (firmware **0
 how to switch channels and groups, how to keep control commands and KISS packet data on one link, and every trap we fell into.
 Plus a small Android app (**UV-PRO Probe**) that does it all, so you can see it work on your own radio.
 
-> **Status:** protocol notes and the app (**UV-PRO Probe v0.2.2**) are **field-tested on two UV-PRO handhelds, firmware 0.9.6** (Nov 2026). Digital Mode off by writing BSS byte 1 bit `0x10` is verified; group-aware restore is unit-tested only.
+> **Status:** protocol notes and the app (**UV-PRO Probe v0.2.4**) are **field-tested on two UV-PRO handhelds, firmware 0.9.6** (Nov 2026). Verified: Digital Mode off (BSS byte 1 bit `0x10`); **local push-to-talk over the radio's Bluetooth audio service** (heard on a second radio); **channel-memory write (`WRITE_RF_CH`) with read-back and rollback**. Group-aware restore is unit-tested only. Findings: [docs/ptt-and-channel-writes.md](docs/ptt-and-channel-writes.md).
 > Other firmware, the UV-50PRO, GA-5WB, VR-N76 and friends use the same Benshi protocol family but are **untested here**.
 > Nothing in this repo is affiliated with or endorsed by BTECH / Baofeng Tech / Benshi.
 
@@ -46,7 +46,7 @@ radio -> phone   FF 01 00 LEN  00 02 09  TYPE [body]         unsolicited event n
 ## Safety and legal (please read)
 
 * **This is amateur radio equipment.** In the US you need an amateur license to transmit on it, and you are the control operator for anything it sends. Nothing here is legal advice.
-* **The probe app never keys the transmitter.** Transmit, remote PTT, channel-memory writes, firmware, tones and APRS/BSS writes are hard-blocked in code (with unit tests), except the single Digital-Mode bit (BSS body byte 1, mask `0x10`), which v0.2.2 may clear. We deliberately **do not** implement remote PTT (`DO_PROG_FUNC` PTT, Bluetooth audio TX): remote control of a transmitter raises FCC Part 97 control-operator and telecommand questions. See [docs/legal-safety.md](docs/legal-safety.md).
+* **The probe app transmits only in one gated test.** Since v0.2.3 it has a **push-to-talk test**: off by default, armed with a switch plus a licence/ID confirmation, the operator holds an on-screen button with the phone next to the radio, audio goes over the radio's Bluetooth audio service on VFO side B, 30 s cap, released when the button is lifted, the app goes to the background or the link drops. It also has a **one-slot channel write test** (spare empty slot, TX disabled, read back, then restored). Everything else that could transmit or reprogram the radio stays hard-blocked in code (`DO_PROG_FUNC` incl. remote PTT buttons, `HT_SEND_DATA`, firmware, tones, other BSS writes), with unit tests. You are the control operator; see [docs/legal-safety.md](docs/legal-safety.md).
 * The protocol is **reverse-engineered**. A wrong write can change tones, power or TX-disable on your radio. **Back up first** (the app does, and exports CHIRP CSV), test on one radio, and expect firmware updates to change layouts.
 * Don't use any of this to obscure the meaning of an amateur transmission (47 CFR 97.113(a)(4)). Identify with your own callsign.
 * UV-PRO / UV-50PRO are amateur-only radios. Do not use them on GMRS/FRS/MURS or public-safety frequencies.

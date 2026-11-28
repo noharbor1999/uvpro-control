@@ -8,15 +8,15 @@
 * They are **not** certified for GMRS/FRS/MURS or public-safety use. Do not use them there. Keep any channel outside your licensed TX bands **receive-only** (`tx_disable` in the channel record, see [settings-and-bss.md](settings-and-bss.md#channel-record-read_rf_ch-reply-25-bytes-after-status)).
 * Identify with **your own** callsign as the rules require (47 CFR 97.119). Put placeholders (N0CALL) in anything you publish.
 
-## No remote PTT, by design
+## Push-to-talk: local and gated only
 
-The protocol can press the radio's buttons remotely (`DO_PROG_FUNC`, including `MAIN_PTT`, `SUB_PTT` and `ALARM`) and can carry transmit audio over the Bluetooth audio service. **This project does not implement, test, or recommend any of that.** Reasons:
+The protocol can press the radio's buttons remotely (`DO_PROG_FUNC`, including `MAIN_PTT`, `SUB_PTT` and `ALARM`) and can carry transmit audio over the Bluetooth audio service.
 
-* Keying a transmitter from a remote device raises Part 97 **control-operator, remote-control and telecommand** questions (see 47 CFR 97.109 station control and 97.213 telecommand of an amateur station). Whether a phone-to-handheld link a few metres away counts, and what you must do, is for **you** to check.
-* Failure modes are ugly: a stuck "PTT" command keeps a transmitter on the air.
-* Everything in this repo that sends a command is limited to **reads**, plus a small set of settings changes (channel A/B, scan, dual watch, group). The code **hard-blocks** transmit, PTT/prog-function, channel-memory writes, tones, firmware and unlock, with unit tests. If you add anything beyond that, you take on the compliance question.
-
-Receiving data and sending packets **through the radio's own KISS TNC** (which is what the radio does when you use a normal packet app) is a separate matter from this repo, which only talks to the **control** side.
+* `DO_PROG_FUNC` (remote button presses) stays **hard-blocked** in the probe, with unit tests.
+* Since v0.2.3 the probe has a **push-to-talk test** that streams the phone microphone (or a 1 kHz test tone) over the audio service. The radio keys itself when audio arrives. It is meant for a **local** operator: the phone is next to the radio and you hold the on-screen button the whole time. It is off by default and needs an arm switch plus a confirmation. It transmits only on VFO side B, has a 30 s hard cap, and releases on button-up, app-to-background, disconnect or link loss. Every press is logged with timings.
+* Keying a transmitter from another device can still raise Part 97 **control-operator, remote-control and telecommand** questions (47 CFR 97.109, 97.213). You are the control operator; identify with your own callsign, and check the rules that apply to you.
+* Failure modes: a stuck stream could keep the radio on the air. The test ends every transmission with the end-of-audio frame, waits for the radio's TX-stop event, and returns to side A.
+* Channel-memory writes (`WRITE_RF_CH`) are limited to one pre-registered record in an empty slot, with a backup, read-back and rollback.
 
 ## Content of transmissions
 

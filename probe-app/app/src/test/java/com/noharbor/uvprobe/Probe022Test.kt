@@ -44,14 +44,14 @@ class Probe022Test {
     }
 
     @Test fun otherWritesStillHardBlocked() {
-        for (op in listOf(14, 31, 35, 23, 66, 71)) {
+        for (op in listOf(31, 35, 23, 66, 71)) {
             assertTrue(op in Proto.BLOCKED)
             assertFalse(passes(op, ByteArray(50), true))
         }
     }
 
     @Test fun eventType15IsDumpedNotFlaggedAsNamed() {
-        // EVENT_NOTIFICATION cmd: group 00 02, op 00 09, type 0F, payload 00  (frame from a firmware 0.9.6 session at 20:14:58)
+        // EVENT_NOTIFICATION cmd: group 00 02, op 00 09, type 0F, payload 00  (the tester's 20:14:58 frame)
         val c = byteArrayOf(0, 2, 0, 9, 0x0F, 0x00)
         val d = Decode.eventNotification(c)
         assertTrue(d.lines.any { it.contains("type 15") && it.contains("not in benlink") })
@@ -79,7 +79,7 @@ class Probe022Test {
     }
 
     @Test fun currentRegionFromStatus() {
-        // GET_HT_STATUS reply body from a firmware 0.9.6 log (cmd without GAIA): 00 02 80 14 00 80 51 00 04 01 15 → region 0
+        // GET_HT_STATUS reply body from the tester's log (cmd without GAIA): 00 02 80 14 00 80 51 00 04 01 15 → region 0
         val r0 = byteArrayOf(0, 2, 0x80.toByte(), 0x14, 0, 0x80.toByte(), 0x51, 0x00, 0x04, 0x01, 0x15)
         assertEquals(0, Decode.currentRegion(r0))
         // after SET_REGION 1: 00 02 80 14 00 82 51 00 44 01 15 → region 1

@@ -70,7 +70,7 @@ Opcode numbers follow benlink's `BasicCommand` enum (0..77). "Our test" = what w
 
 | Op | Name | Notes |
 |---|---|---|
-| 14 | WRITE_RF_CH | Writes a whole channel record. Blocked: a wrong bit silently changes tone/power/tx_disable |
+| 14 | WRITE_RF_CH | Writes a whole channel record (slot id + 24 B). VERIFIED with read-back and rollback (see ptt-and-channel-writes.md). The probe allows only its one-slot test record: a wrong bit silently changes tone/power/tx_disable |
 | 31 | HT_SEND_DATA | Sends packet data over the control link (HTCommander does APRS/Winlink this way). Transmits |
 | 35 | FREQ_MODE_SET_PAR | Tune a frequency without touching memory. Retunes the radio |
 | 23 | SET_VOLUME | |

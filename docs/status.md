@@ -1,6 +1,6 @@
 # Status: what is verified, what is open
 
-Last updated: Nov 27, 2026 (evening). Tested hardware: **two BTECH UV-PRO handhelds, firmware 0.9.6 (`09.6-2`), hwVer 1**, one phone (Android 17, API 37). Probe versions v0.1.0 -> **v0.2.2**.
+Last updated: Nov 27, 2026 (evening). Tested hardware: **two BTECH UV-PRO handhelds, firmware 0.9.6 (`09.6-2`), hwVer 1**, one phone (Android 17, API 37). Probe versions v0.1.0 -> **v0.2.4**. Last updated Nov 28, 2026.
 
 ## Verified on hardware (firmware 0.9.6)
 
@@ -14,6 +14,9 @@ Last updated: Nov 27, 2026 (evening). Tested hardware: **two BTECH UV-PRO handhe
 * Other apps (the official HT app) turn Digital Mode ON when they connect; with it on, KISS TX is blocked and voice PTT still works. (Owner's observation; the probe did not cause it.)
 * **`WRITE_BSS_SETTINGS` clearing only byte 1 bit `0x10` (`14` → `04`)** returns status SUCCESS, read-back matches, and the radio menu shows Digital Mode unchecked. After that, KISS TX works again (owner confirmed). Sample: [`../samples/digital-mode-off-v0.2.2-fw0.9.6.log`](../samples/digital-mode-off-v0.2.2-fw0.9.6.log).
 * Auto digital-mode-off on connect, when the bit is already clear, logs `already off` and writes nothing.
+* **Push-to-talk over the audio RFCOMM service** (v0.2.4): insecure socket, SBC 32 kHz mono from the phone mic; the radio keys itself, a second radio heard it; release returns to side A with settings byte-identical. Details: [ptt-and-channel-writes.md](ptt-and-channel-writes.md).
+* **`WRITE_RF_CH`** (opcode 14): write, byte-for-byte read-back and restore of the original empty record, neighbouring slots and settings unchanged. Later tests also confirmed **rollback after a read-back mismatch**.
+* **Flags byte bit `0x04`** is set by the radio itself on every stored record (written `0x10`, read back `0x14`); write it yourself and accept that difference when verifying.
 
 ## Open / not verified
 
@@ -28,8 +31,23 @@ Last updated: Nov 27, 2026 (evening). Tested hardware: **two BTECH UV-PRO handhe
 | `kiss_tx_delay` / `kiss_tx_tail` (settings 12, 13), `vfoX` vs `kiss_*` at settings byte 8 bits 1-2 | benlink and HTCommander disagree; our radios show 0/0 and `A3` |
 | Other firmware, UV-50PRO, GA-5WB, VR-N76, VR-N7500 | Untested here; same protocol family per benlink/HTCommander |
 | BLE transport | Not used |
-| `WRITE_RF_CH`, `WRITE_REGION_CH`, `WRITE_REGION_NAME`, `FREQ_MODE_SET_PAR`, `SET_TIME`, FM radio commands | Not tested (blocked in the app) |
+| `WRITE_REGION_CH`, `WRITE_REGION_NAME`, `FREQ_MODE_SET_PAR`, `SET_TIME`, FM radio commands | Not tested (blocked in the app) |
+| Received audio streamed over the audio service while idle (for recording) | Not verified (the radio sent no bytes on an idle audio link during a 6.5 s watch) |
+| Whether an open audio link mutes the radio speaker; KISS frames missed while on side B | Not verified |
+| Channel-record fields beyond frequency, CTCSS tone and name (see table below) | Partly verified |
 | Why the radio's control link occasionally goes silent after an abrupt disconnect | GUESS: stale Bluetooth state; power-cycling fixes it |
+
+## Channel record fields (24 bytes after the slot id)
+
+| Field | State |
+|---|---|
+| TX / RX frequency (low 30 bits of bytes 0-3 / 4-7) | Verified (read on 30 channels, written and read back) |
+| CTCSS tones (bytes 8-9 TX, 10-11 RX, centi-Hz) | Verified from reads (incl. 151.4 Hz) and round-trip |
+| Name (bytes 14-23) | Verified (reads and writes) |
+| Empty record (all zero, flags `0x54`) | Verified (reads and restore writes) |
+| Flags `0x80` scan, `0x40` high power, `0x10` wide; byte 13 `0x10` mute | Consistent with every record read; effect not bench-checked |
+| Flags `0x02` medium power, `0x01` TX disable; DCS codes (value < 6700) | From benlink/HTCommander only |
+| Modulation bits, `0x20` talk-around, `0x08` emphasis bypass, `0x04` (radio-set), byte 13 fixed-freq/bw/power | Meaning from benlink/HTCommander or unknown; preserve them |
 
 ## Version history
 
@@ -39,6 +57,9 @@ Last updated: Nov 27, 2026 (evening). Tested hardware: **two BTECH UV-PRO handhe
 | 0.2.0 | Nov 27 | Live watch, first controls (A/B, scan, dual watch, group) with backup + read-back. **Fell onto the audio channel** after SDP failed |
 | 0.2.1 | Nov 27 | Link verification, HTCommander-style connect order, per-connection reset, first-valid-reply matching, write guard + diff + revert, Digital Mode finder, restore picker. Tested |
 | 0.2.2 | Nov 27 | Digital mode off (read, clear bit 0x10, write, verify): **hardware PASS**, radio menu unchecked, KISS TX works again. Auto-off on connect: already-off path PASS. Group-aware restore (SET_REGION first): **unit-tested only**, not yet hardware-tested. Type 15 events decoded with a raw payload dump. A harmless log FLAG (`no decoder for WRITE_BSS_SETTINGS`) appears on the write reply; the status byte is still read correctly. |
+
+| 0.2.3 | Nov 27 | Gated PTT test (side B, SBC encoder, 30 s cap, release on background/disconnect) and gated one-slot channel write test. Channel write: **hardware PASS**. PTT: secure audio socket made the radio drop the link (fixed in 0.2.4) |
+| 0.2.4 | Nov 27 | Audio link opened insecure with retries (never secure), opened last when arming, per-connection event registration, TX-poll fallback, `WRITE_RF_CH` reply decoder. **PTT hardware PASS** (heard on a second radio) |
 
 ## How to help
 
