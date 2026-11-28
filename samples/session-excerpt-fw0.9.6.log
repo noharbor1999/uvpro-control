@@ -1,0 +1,181 @@
+# UV-PRO Bluetooth control: sample session excerpts (BTECH UV-PRO, firmware 0.9.6)
+# Source: UV-PRO Probe v0.2.1 reports from one radio, 2026-11-27. Times are relative (+seconds) within each section.
+# SCRUBBED: callsign -> N0CALL, MAC -> XX:XX:XX:XX:XX:XX, group names / channel names / frequencies of the real
+# radio replaced by synthetic values, GPS position removed, phone model and file paths removed.
+# Log legend: the decoder's "frame bytes N" count the command bytes (group16 op16 status body...); body index = N - 5.
+# Hex frames are otherwise exactly as sent / received. "TX" = phone -> radio, "RX" = radio -> phone.
+
+# --- 1. Connect: open a socket, verify it is the control link (not the audio link) ---
++000.000 INFO connecting to UV-PRO XX:XX:XX:XX:XX:XX; mode: KISS ON (shared link)
++000.002 INFO new connection: counters reset
++002.269 LINK opened SdpInsecure in 2261 ms; verifying it is the control link
++003.037 LINK verify SdpInsecure: control link: GET_DEV_INFO reply in 52 ms
++003.038 LINK connected via SdpInsecure in 3030 ms (handshake OK)
++003.046 TX GET_DEV_INFO [3]: FF 01 00 01 00 02 00 04 03
++003.073 INFO first bytes from radio: FF 01 00 0D (GAIA control frame)
+
+# --- 2. First reads ---
++000.000 RX GET_DEV_INFO reply group 2, 21 B: FF 01 00 0D 00 02 80 04 00 06 01 04 01 00 96 D0 68 1E 54 00 00
++000.004   = FIRMWARE: softVer raw 0x0096 (150) → 0.9.6 [HA style] / 0.9.6 [fw-dialog style], hwVer 1
++000.004   = vendorId 0x06, productId 0x0104
++000.004   = channels 30, regions (groups) 6, freqRanges 5
++000.004   = gmrs=false vfo=false dmr=false noaa=true radio(FM)=true medPower=true noiseReduction=false smartBeacon=false
++000.004   = unknown new fields (frame bytes 16..16, 1 B): 00
++000.004 TX GET_HT_STATUS: FF 01 00 00 00 02 00 14
++000.024 RX GET_HT_STATUS reply group 2, 15 B: FF 01 00 07 00 02 80 14 00 80 51 00 04 01 15
++000.024   = powerOn=true inTX=false squelchOpen=false inRX=false
++000.024   = dual/selected VFO=off scan=false fmRadio=false
++000.024   = gpsLocked=false hfp=false aoc=false
++000.025   = currentChannel=21 (0-based) currentRegion=0 rssi=0/15
++000.025   = unknown new fields (frame bytes 9..10, 2 B): 01 15
++000.025 TX READ_SETTINGS: FF 01 00 00 00 02 00 0A
++000.034 RX READ_SETTINGS reply group 2, 35 B: FF 01 00 1B 00 02 80 0A 00 55 02 2E 1E 1A 1E 3C E0 A3 11 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++000.036   = channelA=21 channelB=21 (0-based; ≥252 = VFO/NOAA slots)
++000.036   = scan=false dualWatch/selVFO=0 (0 off,1 A,2 B,3 C) squelch=2
++000.036   = micGain=7 txTimeLimit=30 powerSaving=false
++000.036   = byte13=0xA3 screenTimeout=20 imperial=true; bits1-2: HTCommander 'vfoX'=1, benlink kiss_upload_tx_msg=false kiss_en=true (sources disagree)
++000.036   = wxMode=2 noaaCh=0 chDataLock=false disDigitalMute=true
++000.037   = kissTxDelay/Tail (benlink bytes 17/18, unverified)=0/0
++000.037   = unknown new fields (frame bytes 27..30, 4 B): 00 00 00 00
++000.037 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.055 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.057   = maxFwdTimes=0 ttl=0 shareLocation=false pttReleaseSendLocation=false
++000.057   = packetFormat=APRS aprsSsid=2 smartBeacon=false shareInterval=1800 s
+
+# --- 3a. Digital Mode OFF: BSS block, body byte 1 = 04 ---
++000.000 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.018 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.020   = maxFwdTimes=0 ttl=0 shareLocation=false pttReleaseSendLocation=false
+
+# --- 3b. After Digital Mode was switched ON in the radio menu: body byte 1 = 14 (bit 0x10 set) ---
++000.000 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.011 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 14 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.012   = maxFwdTimes=0 ttl=0 shareLocation=true pttReleaseSendLocation=false
+
+# --- 3c. Switched back OFF: body byte 1 = 04 again ---
++000.000 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.009 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.009   = maxFwdTimes=0 ttl=0 shareLocation=false pttReleaseSendLocation=false
++000.024 FINDER OFF vs ON capture: 1 differing bit(s): BSS byte 1 mask 0x10 (should_share_location), ON when set
++006.346 FINDER learned Digital Mode bit: BSS byte 1 mask 0x10 (should_share_location), ON when set
+
+# --- 3d. Reading one channel (SYNTHETIC values: the real radio's channels were replaced; structure is real) ---
++000.000 TX READ_RF_CH 0: FF 01 00 01 00 02 00 0D 00
++000.035 RX READ_RF_CH reply group 2, 34 B: FF 01 00 1A 00 02 80 0D 00 00 08 BB B7 C0 08 BB B7 C0 00 00 00 00 90 00 53 49 4D 50 4C 45 58 31 00 00
++000.036   = ch 0 'SIMPLEX1' RX 146.52000 FM / TX 146.52000 FM  wide Low
++000.036   =    tone TX none / RX none; scan=true talkAround=false txDisable=false mute=false
+
+# --- 4. Register for notifications; unsolicited events; a received packet shows up twice (KISS frame + dataRxd event) ---
++000.000 WATCH live watch ON: subscribing to events [1, 5, 6, 14] and logging every KISS + control frame
++000.002 TX REGISTER_NOTIFICATION [1]: FF 01 00 01 00 02 00 06 01
++000.020 RX EVENT_NOTIFICATION group 2, 15 B: FF 01 00 07 00 02 00 09 01 80 51 00 04 01 15
++000.020 NOTE notification type 1 htStatusChanged
++000.020   = powerOn=true inTX=false squelchOpen=false inRX=false
++000.021   = dual/selected VFO=off scan=false fmRadio=false
++000.021   = gpsLocked=false hfp=false aoc=false
++000.021   = currentChannel=21 (0-based) currentRegion=0 rssi=0/15
++000.021   = unknown new fields (frame bytes 9..10, 2 B): 01 15
++001.203 INFO REGISTER_NOTIFICATION [1]: no reply (none expected)
++001.204 TX REGISTER_NOTIFICATION [5]: FF 01 00 01 00 02 00 06 05
++001.239 RX REGISTER_NOTIFICATION reply group 2, 9 B: FF 01 00 01 00 02 80 06 05
++001.240   = status 5 INVALID_PARAMETER
++001.241 TX REGISTER_NOTIFICATION [6]: FF 01 00 01 00 02 00 06 06
++001.257 RX REGISTER_NOTIFICATION reply group 2, 9 B: FF 01 00 01 00 02 80 06 05
++001.257   = status 5 INVALID_PARAMETER
++001.257 TX REGISTER_NOTIFICATION [14]: FF 01 00 01 00 02 00 06 0E
++001.270 RX EVENT_NOTIFICATION group 2, 23 B: FF 01 00 0F 00 02 00 09 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00
++001.271 NOTE notification type 14 freqModeStatusChanged
++002.458 INFO REGISTER_NOTIFICATION [14]: no reply (none expected)
++004.503 RX EVENT_NOTIFICATION group 2, 15 B: FF 01 00 07 00 02 00 09 01 B0 51 F0 04 01 15
++004.504 NOTE notification type 1 htStatusChanged
++004.504   = powerOn=true inTX=false squelchOpen=true inRX=true
++004.505   = dual/selected VFO=off scan=false fmRadio=false
++004.505   = gpsLocked=false hfp=false aoc=false
++004.505   = currentChannel=21 (0-based) currentRegion=0 rssi=15/15
++004.505   = unknown new fields (frame bytes 9..10, 2 B): 01 15
++004.970 RX-KISS 45 B KISS port 0 cmd 0 Radio Chat custom header N0CALL>N0CALL, 42 B
++004.973 RX EVENT_NOTIFICATION group 2, 52 B: FF 01 00 2C 00 02 00 09 02 80 1E 52 43 48 01 4E 30 43 41 4C 4C 09 4E 30 43 41 4C 4C 07 00 1E 52 43 32 02 01 4E 30 43 41 4C 4C 07 D2 B8 04 54 65 73 74 B5 82
++004.973 NOTE notification type 2 dataRxd
+
+# --- 5. Group switch (SET_REGION 1): notifications arrive before the reply; channel A/B and scan change with the group ---
++000.000 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.027 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.028   = maxFwdTimes=0 ttl=0 shareLocation=false pttReleaseSendLocation=false
++000.028   = packetFormat=APRS aprsSsid=2 smartBeacon=false shareInterval=1800 s
++000.028   = beaconMsg='message me' symbol='/k' aprsCall='N0CALL'
++000.028   = unknown new fields (frame bytes 51..54, 4 B): 00 00 00 00
++000.029 TX SET_REGION 1: FF 01 00 01 00 02 00 3C 01
++000.667 RX EVENT_NOTIFICATION group 2, 35 B: FF 01 00 1B 00 02 00 09 06 02 82 2E 1E 1A 1E 3C E0 A3 00 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++000.668 NOTE notification type 6 htSettingsChanged
++000.669   = channelA=0 channelB=2 (0-based; ≥252 = VFO/NOAA slots)
++000.669   = scan=true dualWatch/selVFO=0 (0 off,1 A,2 B,3 C) squelch=2
++000.669   = micGain=7 txTimeLimit=30 powerSaving=false
++000.669   = byte13=0xA3 screenTimeout=20 imperial=true; bits1-2: HTCommander 'vfoX'=1, benlink kiss_upload_tx_msg=false kiss_en=true (sources disagree)
++000.669   = wxMode=2 noaaCh=0 chDataLock=false disDigitalMute=true
++000.669   = kissTxDelay/Tail (benlink bytes 17/18, unverified)=0/0
++000.670   = unknown new fields (frame bytes 27..30, 4 B): 00 00 00 00
++000.670 RX EVENT_NOTIFICATION group 2, 15 B: FF 01 00 07 00 02 00 09 01 82 51 00 44 01 15
++000.671 NOTE notification type 1 htStatusChanged
++000.671   = powerOn=true inTX=false squelchOpen=false inRX=false
++000.671   = dual/selected VFO=off scan=true fmRadio=false
++000.671   = gpsLocked=false hfp=false aoc=false
++000.671   = currentChannel=21 (0-based) currentRegion=1 rssi=0/15
++000.672   = unknown new fields (frame bytes 9..10, 2 B): 01 15
++000.744 RX SET_REGION reply group 2, 9 B: FF 01 00 01 00 02 80 3C 00
++000.745   = ok
++001.546 TX GET_HT_STATUS: FF 01 00 00 00 02 00 14
++002.543 WARNING set group 1: UNINTENDED CHANGE: settings channel_a_lower changed 5 → 0
++002.543 WARNING set group 1: UNINTENDED CHANGE: settings channel_b_lower changed 5 → 2
++002.543 WARNING set group 1: UNINTENDED CHANGE: settings scan changed 0 → 1
++002.543 WARNING set group 1: UNINTENDED CHANGE: settings channel_a_upper changed 1 → 0
++002.543 WARNING set group 1: UNINTENDED CHANGE: settings channel_b_upper changed 1 → 0
++002.543 RESULT PASS set group: radio reports group 1 | WARNING: settings channel_a_lower changed 5 → 0; settings channel_b_lower changed 5 → 2; settings scan changed 0 → 1; settings channel_a_upper changed 1 → 0; settings channel_b_upper changed 1 → 0
+
+# --- 6. Write channel A (WRITE_SETTINGS, read-modify-write of the 26-byte settings body) with read-back and guard ---
++000.000 CTRL channel A=1: chA=0 chB=2 dual=off scan=true → chA=1 chB=2 dual=off scan=true (byte 0: 02→12)
++000.011 WRITE channel A=1: radio now 26 B: 02 82 2E 1E 1A 1E 3C E0 A3 00 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++000.012 WRITE channel A=1: will send 26 B: 12 82 2E 1E 1A 1E 3C E0 A3 00 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++000.012 WRITE channel A=1: length check OK (26 B = fresh read 26 B)
++000.012 TX WRITE_SETTINGS (channel A=1): FF 01 00 1A 00 02 00 0B 12 82 2E 1E 1A 1E 3C E0 A3 00 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++000.071 RX EVENT_NOTIFICATION group 2, 35 B: FF 01 00 1B 00 02 00 09 06 12 82 2E 1E 1A 1E 3C E0 A3 00 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++000.072 NOTE notification type 6 htSettingsChanged
++000.132 RX WRITE_SETTINGS reply group 2, 9 B: FF 01 00 01 00 02 80 0B 00
++000.133   = write acknowledged (status 0)
++000.134 WRITE channel A=1: reply 5 B: 00 02 80 0B 00; status 0 SUCCESS
++000.931 WRITE channel A=1: read-back 26 B: 12 82 2E 1E 1A 1E 3C E0 A3 00 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++001.925 GUARD channel A=1: only the intended field changed (channel_a_lower 0→1); BSS unchanged
++001.925 RESULT PASS channel A=1: read-back matches (chA=1 chB=2 dual=off scan=true) | guard OK
+
+# --- 7. Unknown notification type 15 (seen when the group was switched back on the radio itself) ---
++000.000 NOTE notification type 15 (UNKNOWN TYPE)
++000.000 FLAG UNRECOGNIZED notification type 15
++002.390 RX EVENT_NOTIFICATION group 2, 35 B: FF 01 00 1B 00 02 00 09 06 55 02 2E 1E 1A 1E 3C E0 A3 11 80 20 00 00 08 28 00 00 00 00 00 00 00 00 00 00
++002.391 NOTE notification type 6 htSettingsChanged
++002.392   = channelA=21 channelB=21 (0-based; ≥252 = VFO/NOAA slots)
++002.392   = scan=false dualWatch/selVFO=0 (0 off,1 A,2 B,3 C) squelch=2
++002.392   = micGain=7 txTimeLimit=30 powerSaving=false
++002.392   = byte13=0xA3 screenTimeout=20 imperial=true; bits1-2: HTCommander 'vfoX'=1, benlink kiss_upload_tx_msg=false kiss_en=true (sources disagree)
++002.392   = wxMode=2 noaaCh=0 chDataLock=false disDigitalMute=true
++002.393   = kissTxDelay/Tail (benlink bytes 17/18, unverified)=0/0
++002.393   = unknown new fields (frame bytes 27..30, 4 B): 00 00 00 00
++002.394 RX EVENT_NOTIFICATION group 2, 15 B: FF 01 00 07 00 02 00 09 01 80 51 00 04 01 15
++002.394 NOTE notification type 1 htStatusChanged
++002.394   = powerOn=true inTX=false squelchOpen=false inRX=false
++002.394   = dual/selected VFO=off scan=false fmRadio=false
++002.394   = gpsLocked=false hfp=false aoc=false
++002.395   = currentChannel=21 (0-based) currentRegion=0 rssi=0/15
++002.395   = unknown new fields (frame bytes 9..10, 2 B): 01 15
+
+# --- 8. The audio-channel trap (v0.2.0 landed on the radio's audio service) ---
+# first bytes from radio: 7E 00 9C 71 (unknown); every GAIA command timed out:
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 69 B: 7E 00 9C 71 12 87 ED AB 9A 9A 7D 5D DB 5F 76 D8 61 B6 06 AD BA D1 99 70 D3 99 B7 46 6D 4F 5B 6C 06 D2 ED B7 16 6D 75 DB 4B 76 DB DD B6 C7 6D 9C 71 12 6C E8 65 43 42 24 AB 60 BA DD 62 B5 16 51
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 215 B: 62 EE 02 B1 9A AE 0D CB E0 AA CF C4 B4 7D 5D D3 99 69 9C 71 12 DA ED 9A 99 76 7D 5D 0B 49 30 5D 2A C9 36 AC C4 0B 47 52 DB AE B6 9B AD 18 EB 63 BA DE 0E B4 EB AD 4C EB 78 BA D7 0E B4 7B AD 9C
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 446 B: 46 C3 59 B8 2B 6F B1 9B 36 46 CF ED BF 18 6D EC DB 11 88 F1 E9 CB E5 48 2D 36 9C 71 12 8D ED AA 99 86 81 D2 77 8D 92 65 92 C1 4E 33 9B 7A 46 D3 9D B5 47 6D F1 DB 5A 76 D0 DD B7 27 6D B5 DB 43
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 115 B: 46 C3 19 B8 2B 6F B1 9B 37 46 CF ED BF 18 6D F0 DB 11 96 F1 EA 3B F5 48 2D 35 9C 71 12 8D ED AA 99 86 81 D2 77 8D 92 65 92 C1 4E 33 9B 79 46 D3 9D B5 47 6D F1 DB 5A 76 D0 DD B7 27 6D B5 DB 43
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 313 B: 7E 00 9C 71 12 4D EB 64 54 32 E1 18 95 5C D3 28 B7 A6 11 9A 6A 41 9F 1A 88 B7 59 D1 1B 72 59 63 1F 77 A5 51 B1 26 82 78 A1 19 96 A4 21 F1 9C 71 12 23 EE AA 98 75 AA F6 F5 BD B1 CF 6D 93 DB F4
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 19 B: 7E 00 9C 71 12 52 E9 67 44 32 F1 86 DF 4D B1 38 6F 22 9B
+  - UNRECOGNIZED bytes (not GAIA, not KISS) 160 B: 46 C3 59 B8 1B 6F B5 9B 37 46 CF AD BF 18 6D F0 DB 11 88 F1 A9 CB F5 48 31 2D 9C 71 12 8D ED AA 99 86 7D 5D D2 77 8D 52 65 92 C1 4E 33 9B 79 46 D3 DD B5 47 6D F1 DB 5A 76 D0 DD B7 27 6D B5 DB
+# raw bytes that arrived instead of replies (0x7E-framed 32 kHz SBC audio, 9C = SBC sync byte):
+7E 00 9C 71 12 87 ED AB 9A 9A 7D 5D DB 5F 76 D8 61 B6 06 AD BA D1 99 70 D3 99 B7 46 6D 4F 5B 6C 06 D2 ED B7 16 6D 75 DB 4B 76 DB DD B6 C7 6D 9C 71 12 ...
+
+# See also samples/digital-mode-off-v0.2.2-fw0.9.6.log for the v0.2.2 WRITE_BSS_SETTINGS Digital Mode off session.

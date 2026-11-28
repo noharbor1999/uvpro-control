@@ -1,0 +1,5 @@
+gradle-out/
+.gradle/
+.kotlin/
+local.properties
+apk-out/

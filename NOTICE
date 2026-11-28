@@ -1,0 +1,27 @@
+uvpro-control
+Copyright 2026 noharbor1999
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See the LICENSE file for the full text.
+
+This product includes protocol knowledge (opcode numbers and names, bit layouts
+of the settings, BSS and channel records, GAIA framing over RFCOMM) documented
+by, and re-verified against:
+
+  benlink          https://github.com/khusmann/benlink        Apache License 2.0
+  HTCommander      https://github.com/Ylianst/HTCommander     Apache License 2.0
+
+No source code from these projects is copied into this repository; the Kotlin in
+probe-app/ is an independent implementation written against their published
+definitions and against observed behavior of a BTECH UV-PRO on firmware 0.9.6.
+Apache-2.0 is compatible with GPL-3.0. Those projects remain under Apache-2.0;
+this repository is licensed under GPL-3.0.
+
+The prebuilt APK bundles AndroidX, Material Components and the Kotlin standard
+library, all Apache License 2.0 (Copyright The Android Open Source Project /
+JetBrains s.r.o.). Those notices are preserved here as required by Apache-2.0.
+
+"BTECH", "Baofeng", "UV-PRO" and other names are trademarks of their owners.
+This project is not affiliated with or endorsed by them.

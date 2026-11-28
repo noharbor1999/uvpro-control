@@ -1,0 +1,50 @@
+# UV-PRO Probe v0.2.2: Digital Mode off by writing BSS body byte 1 bit 0x10 (firmware 0.9.6)
+# Source: one session, 2026-11-27. Times are relative (+seconds) within each section.
+# SCRUBBED: callsign -> N0CALL (including the ASCII hex 4E 30 43 41 4C 4C), MAC -> XX:XX:XX:XX:XX:XX,
+# phone model and file paths removed. Hex frames are otherwise exactly as sent / received.
+# "TX" = phone -> radio, "RX" = radio -> phone. Body index = "frame bytes N" minus 5.
+
+# --- 1. Auto digital-mode-off on connect: bit already clear, nothing written ---
++000.000 AUTO-OFF auto digital-mode-off on connect is ON; checking BSS byte 1 bit 0x10
++000.001 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.022 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.023   = maxFwdTimes=0 ttl=0 shareLocation=false pttReleaseSendLocation=false
++000.023   = packetFormat=APRS aprsSsid=2 smartBeacon=false shareInterval=1800 s
++000.023   = beaconMsg='message me' symbol='/k' aprsCall='N0CALL'
++000.023   = unknown new fields (frame bytes 51..54, 4 B): 00 00 00 00
++000.023 WRITE auto digital-mode-off on connect: BSS now 50 B: 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.023 CTRL auto digital-mode-off on connect: already off (BSS byte 1 bit 0x10 / should_share_location is clear); nothing written
++000.023 RESULT PASS auto digital-mode-off on connect: already off
+
+# --- 2. Digital Mode was then switched ON in the radio menu (body byte 1 = 14) ---
++000.000 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.028 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 14 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.029   = maxFwdTimes=0 ttl=0 shareLocation=true pttReleaseSendLocation=false
++000.029   = packetFormat=APRS aprsSsid=2 smartBeacon=false shareInterval=1800 s
++000.030   = beaconMsg='message me' symbol='/k' aprsCall='N0CALL'
++000.030   = unknown new fields (frame bytes 51..54, 4 B): 00 00 00 00
+
+# --- 3. Digital mode off: WRITE_BSS_SETTINGS changes only byte 1 14→04; status SUCCESS, read-back matches ---
++000.000 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.119 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 14 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.120   = maxFwdTimes=0 ttl=0 shareLocation=true pttReleaseSendLocation=false
++000.121   = packetFormat=APRS aprsSsid=2 smartBeacon=false shareInterval=1800 s
++000.121   = beaconMsg='message me' symbol='/k' aprsCall='N0CALL'
++000.121   = unknown new fields (frame bytes 51..54, 4 B): 00 00 00 00
++000.123 WRITE digital mode off: BSS now 50 B: 00 14 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.124 WRITE digital mode off: will send 50 B: 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.126 WRITE digital mode off: planned diff byte 1: 14→04 (only should_share_location / Digital Mode may change)
++000.128 TX WRITE_BSS_SETTINGS (digital mode off): FF 01 00 32 00 02 00 22 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.226 RX WRITE_BSS_SETTINGS reply group 2, 9 B: FF 01 00 01 00 02 80 22 00
++000.227 FLAG no decoder for WRITE_BSS_SETTINGS
++000.228 WRITE digital mode off: reply 5 B: 00 02 80 22 00; status 0 SUCCESS
++000.629 TX READ_BSS_SETTINGS [2] (guard snapshot): FF 01 00 01 00 02 00 21 02
++000.670 RX READ_BSS_SETTINGS reply group 2, 59 B: FF 01 00 33 00 02 80 21 00 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.671   = maxFwdTimes=0 ttl=0 shareLocation=false pttReleaseSendLocation=false
++000.672   = packetFormat=APRS aprsSsid=2 smartBeacon=false shareInterval=1800 s
++000.672   = beaconMsg='message me' symbol='/k' aprsCall='N0CALL'
++000.672   = unknown new fields (frame bytes 51..54, 4 B): 00 00 00 00
++000.675 WRITE digital mode off: read-back 50 B: 00 04 20 B4 00 00 00 00 4E 30 43 41 4C 4C 00 00 00 00 00 00 6D 65 73 73 61 67 65 20 6D 65 00 00 00 00 00 00 00 00 2F 6B 4E 30 43 41 4C 4C 00 00 00 00
++000.677 WRITE digital mode off: BSS before/after: should_share_location 1→0
++000.677 RESULT PASS digital mode off: Digital Mode is now OFF (should_share_location cleared); byte 1: 14→04
+

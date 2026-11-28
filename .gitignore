@@ -1,0 +1,19 @@
+# build output
+gradle-out/
+.gradle/
+.kotlin/
+*.apk
+release-assets/
+# local config / secrets / captures
+local.properties
+.env
+*.jks
+*.keystore
+*.pcap
+*.btsnoop
+*.log.raw
+auto-backups/
+# keep the scrubbed sample
+!samples/*.log
+.idea/
+.DS_Store
